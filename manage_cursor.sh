@@ -1,14 +1,14 @@
 #!/bin/bash
 
-# Check Ubuntu version and exit if not 24.04
+# Check Ubuntu version and exit if not 24.04 or 25.04
 UBUNTU_VERSION=$(lsb_release -rs 2>/dev/null)
-if [ "$UBUNTU_VERSION" != "24.04" ]; then
+if [ "$UBUNTU_VERSION" != "24.04" ] && [ "$UBUNTU_VERSION" != "25.04" ]; then
     echo "-------------------------------------"
     echo "==============================="
-    echo "❌ This script is for Ubuntu 24.04 only."
+    echo "❌ This script is for Ubuntu 24.04 or 25.04 only."
     echo "==============================="
     echo "You are running Ubuntu $UBUNTU_VERSION."
-    echo "This script is for Ubuntu 24.04 only."
+    echo "This script is for Ubuntu 24.04 or 25.04 only."
     echo "Please use the installer for Ubuntu 22.04:"
     echo "https://github.com/hieutt192/Cursor-ubuntu/tree/main"
     echo "-------------------------------------"
@@ -147,6 +147,77 @@ process_appimage() {
         exit 1
     fi
     echo "✅ Extraction successful!"
+
+            # --- Version Info ---
+    # Find the main Cursor package.json more specifically
+    local new_version_package_json=""
+    local new_version="N/A"
+
+    # Look specifically for the main app package.json (most reliable path)
+    if [ -f "/tmp/squashfs-root/usr/share/cursor/resources/app/package.json" ]; then
+        new_version_package_json="/tmp/squashfs-root/usr/share/cursor/resources/app/package.json"
+        name=$(jq -r '.name' "$new_version_package_json" 2>/dev/null || echo "")
+        if [ "$name" = "Cursor" ]; then
+            new_version=$(jq -r '.version' "$new_version_package_json" 2>/dev/null || echo "N/A")
+        fi
+    fi
+
+    # Fallback: look for any package.json with name "Cursor"
+    if [ -z "$new_version_package_json" ] || [ "$new_version" = "N/A" ]; then
+        while IFS= read -r -d '' file; do
+            if [ -f "$file" ]; then
+                name=$(jq -r '.name' "$file" 2>/dev/null || echo "")
+                if [ "$name" = "Cursor" ]; then
+                    new_version_package_json="$file"
+                    new_version=$(jq -r '.version' "$file" 2>/dev/null || echo "N/A")
+                    break
+                fi
+            fi
+        done < <(find /tmp/squashfs-root -type f -name "package.json" -print0)
+    fi
+
+    if [ "$operation" = "update" ]; then
+        # Apply same specific logic for old version
+        local old_version_package_json=""
+        local old_version="N/A"
+
+        # Look specifically for the main app package.json first
+        if [ -f "${CURSOR_EXTRACT_DIR}/usr/share/cursor/resources/app/package.json" ]; then
+            old_version_package_json="${CURSOR_EXTRACT_DIR}/usr/share/cursor/resources/app/package.json"
+            name=$(jq -r '.name' "$old_version_package_json" 2>/dev/null || echo "")
+            if [ "$name" = "Cursor" ]; then
+                old_version=$(jq -r '.version' "$old_version_package_json" 2>/dev/null || echo "N/A")
+            fi
+        fi
+
+        # Fallback: look for any package.json with name "Cursor" in old installation
+        if [ -z "$old_version_package_json" ] || [ "$old_version" = "N/A" ]; then
+            while IFS= read -r -d '' file; do
+                if [ -f "$file" ]; then
+                    name=$(jq -r '.name' "$file" 2>/dev/null || echo "")
+                    if [ "$name" = "Cursor" ]; then
+                        old_version_package_json="$file"
+                        old_version=$(jq -r '.version' "$file" 2>/dev/null || echo "N/A")
+                        break
+                    fi
+                fi
+            done < <(find "$CURSOR_EXTRACT_DIR" -type f -name "package.json" -print0 2>/dev/null)
+        fi
+
+        if [ "$old_version" = "$new_version" ] && [ "$old_version" != "N/A" ]; then
+            print_info "You are already running Cursor v${old_version}."
+            read -rp "Do you want to reinstall? (y/n): " reinstall_choice
+            if [[ ! "$reinstall_choice" =~ ^[Yy]$ ]]; then
+                echo "Exiting."
+                exit 0
+            fi
+            print_info "Reinstalling Cursor v${new_version}..."
+        else
+            print_info "Updating Cursor from v${old_version} to v${new_version}"
+        fi
+    else # install
+        print_info "Installing Cursor v${new_version}"
+    fi
 
     if [ "$operation" = "update" ]; then
         # ── Preserve icon(s) ────────────────────────────────
@@ -313,7 +384,7 @@ EOL
 install_dependencies
 
 figlet -f slant "Cursor AI IDE"
-echo "For Ubuntu 24.04"
+echo "For Ubuntu 24.04 & 25.04"
 echo "-------------------------------------------------"
 echo "  /\\_/\\"
 echo " ( o.o )"
